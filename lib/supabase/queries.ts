@@ -1,5 +1,4 @@
 import { supabase } from './client';
-import { createClient } from './server';
 import type { Recipe, RecipeInsert, RecipeUpdate, Profile, Favorite, FavoriteInsert } from '../types/database';
 
 // ==================== RECIPES ====================
@@ -112,7 +111,29 @@ export async function getProfile(userId: string) {
     .eq('id', userId)
     .single();
 
-  if (error) throw error;
+  if (error) {
+    // Log detailed error information
+    console.error('Error fetching profile:', {
+      message: error.message,
+      code: error.code,
+      details: error.details,
+      hint: error.hint,
+      userId,
+    });
+    
+    // Create a more descriptive error
+    const profileError = new Error(
+      error.message || `Failed to fetch profile: ${error.code || 'Unknown error'}`
+    );
+    (profileError as any).code = error.code;
+    (profileError as any).originalError = error;
+    throw profileError;
+  }
+  
+  if (!data) {
+    throw new Error('Profile not found');
+  }
+  
   return data as Profile;
 }
 
@@ -127,7 +148,32 @@ export async function updateProfile(userId: string, updates: Partial<Profile>) {
     .select()
     .single();
 
-  if (error) throw error;
+  if (error) {
+    console.error('Error updating profile:', error);
+    throw error;
+  }
+  return data as Profile;
+}
+
+/**
+ * Create a profile (if it doesn't exist)
+ */
+export async function createProfile(userId: string, profileData?: { user_name?: string | null; full_name?: string | null; bio?: string | null }) {
+  const { data, error } = await supabase
+    .from('profiles')
+    .insert({
+      id: userId,
+      user_name: profileData?.user_name || null,
+      full_name: profileData?.full_name || null,
+      bio: profileData?.bio || null,
+    })
+    .select()
+    .single();
+
+  if (error) {
+    console.error('Error creating profile:', error);
+    throw error;
+  }
   return data as Profile;
 }
 
@@ -190,36 +236,5 @@ export async function isRecipeFavorited(userId: string, recipeId: string) {
 
   if (error && error.code !== 'PGRST116') throw error; // PGRST116 = no rows returned
   return !!data;
-}
-
-// ==================== SERVER-SIDE QUERIES ====================
-
-/**
- * Server-side: Get all recipes
- */
-export async function getAllRecipesServer() {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from('recipes')
-    .select('*')
-    .order('created_at', { ascending: false });
-
-  if (error) throw error;
-  return data as Recipe[];
-}
-
-/**
- * Server-side: Get a single recipe by ID
- */
-export async function getRecipeByIdServer(id: string) {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from('recipes')
-    .select('*')
-    .eq('id', id)
-    .single();
-
-  if (error) throw error;
-  return data as Recipe;
 }
 
